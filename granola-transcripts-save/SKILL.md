@@ -15,11 +15,11 @@ meeting files inside the skill's own directory.
 
 - The Granola connector (`https://mcp.granola.ai`), added in Claude and signed in.
 - **Verbatim transcripts need a paid Granola plan.** On the free plan `get_meeting_transcript`
-  returns "Transcripts are only available to paid Granola tiers". `list_meetings` and
+  returns "Transcripts are only available to paid Granola tiers". `search_meetings` and
   `get_meetings` (AI summary, private notes, attendees) still work, so the skill falls back to
   summary mode.
-- `list_meetings` only reaches back 30 days (`this_week`, `last_week`, `last_30_days`). Run the
-  skill at least monthly if you want a complete archive.
+- On the free plan `search_meetings` only returns the last 30 days, and says how many older
+  meetings it left out. Run the skill at least monthly if you want a complete archive.
 
 Don't try to read Granola's desktop files instead. The local cache
 (`~/Library/Application Support/Granola/cache-v6.json.enc`) and `granola.db` are encrypted, and
@@ -28,8 +28,14 @@ the plain `cache-v3.json` that older third-party MCP servers parsed no longer ex
 ## Step 1: Check the connector and pick a mode
 
 Run `ToolSearch` with query `granola` (max_results 10). You want the tools that list meetings,
-get meeting details, and return a transcript. As of Sep 2026 these are `list_meetings`,
-`get_meetings` and `get_meeting_transcript`. If names differ, use whichever tools do those jobs.
+get meeting details, and return a transcript. As of Dec 2026 these are `search_meetings`,
+`get_meetings` and `get_meeting_transcript`. Until late 2026 the listing tool was `list_meetings`,
+which took named windows (`this_week`, `last_30_days`) instead of dates. If names change again,
+use whichever tools do those jobs.
+
+To list meetings, call `search_meetings` with `from_date` and `to_date` (ISO dates), no `query`
+or `keywords`, `limit: 100` and `max_participants: 15`. Without dates it only covers the last
+7 days. Keep calling with `next_cursor` until the response has none.
 
 If the only Granola tools are `authenticate` / `complete_authentication`, stop and tell the user:
 
@@ -45,13 +51,13 @@ Then call `get_meeting_transcript` on one meeting from the list:
 
 | User says | Window |
 |---|---|
-| "today" | today |
-| "this week" | `this_week` |
-| "last week" | `last_week` |
-| "last N days" (N ≤ 30) | `last_30_days`, filtered to N days |
-| a meeting name or person | list, then match on title and participants; if several match, ask |
-| "all", "everything" | `last_30_days` (the connector's limit) |
-| nothing specific | since the newest file in the output folder; if it's empty, `this_week` |
+| "today" | `from_date` and `to_date` both today |
+| "this week" | Monday of this week to today |
+| "last week" | Monday to Sunday of last week |
+| "last N days" (N ≤ 30) | N days ago to today |
+| a meeting name or person | `search_meetings` with `query` or `participant`, then match on title and participants; if several match, ask |
+| "all", "everything" | the last 30 days (the free plan's limit) |
+| nothing specific | since the newest file in the output folder; if it's empty, this week |
 
 State the window in one line before pulling ("Saving meetings from Mon Sep 21 to now").
 
@@ -63,6 +69,9 @@ Every saved file carries a `Granola ID:` header line, so the folder itself is th
 mkdir -p ~/Transcripts
 grep -h '^Granola ID:' ~/Transcripts/*.txt 2>/dev/null | awk '{print $3}'
 ```
+
+`search_meetings` returns public IDs (`not_…`); files saved before Dec 2026 carry the older
+UUID form. Write whichever ID the listing returned.
 
 Drop any meeting whose ID is already there, unless the user says "re-save", "refresh" or
 "overwrite". Re-saving in transcript mode is also the way to upgrade files first saved in
@@ -141,7 +150,7 @@ seven calls, single-ID calls were still refused minutes later, and the server th
 - **Batch and pace.** `get_meetings` takes up to 10 IDs, so use full batches. Transcripts come
   one meeting per call. Wait 20 seconds between any two Granola calls (`sleep 20` in Bash; if
   the harness blocks a foreground sleep, run it in the background and continue when it
-  finishes). `list_meetings` counts too.
+  finishes). `search_meetings` counts too.
 - **Back off on errors.** On "Rate limit exceeded" or a 5xx such as "Error 502: Bad gateway",
   wait 2 minutes, then 4, then 8 before retrying the same call. Don't retry faster, and don't
   break the batch into single IDs: every call counts against the limit.
@@ -158,6 +167,11 @@ in two `get_meetings` calls.
 8 days (a day of overlap so no meeting between runs is missed) and a fixed tool
 allowlist. If Granola is unreachable or meetings are left unsaved, it retries 30 and 60 minutes
 later. Duplicate or late runs are harmless because of Step 3.
+
+The script's `--allowedTools` list must name every Granola tool the skill calls. If Granola
+renames a tool, headless runs are refused it and save nothing, with no error outside the log.
+After a connector update, check the log and add any new name (`mcp__claude_ai_Granola__<tool>`)
+to the list.
 
 To schedule it for Fridays at 09:00 local time with launchd:
 
