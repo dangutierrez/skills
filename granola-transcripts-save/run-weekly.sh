@@ -20,8 +20,8 @@ for attempt in 1 2 3; do
   out=$("$CLAUDE" -p "$PROMPT" --allowedTools \
     "Skill" "ToolSearch" "Read" "Write" \
     "Bash(mkdir:*)" "Bash(grep:*)" "Bash(awk:*)" "Bash(ls:*)" "Bash(sleep:*)" "Bash(readlink:*)" \
-    "mcp__claude_ai_Granola__list_meetings" "mcp__claude_ai_Granola__get_meetings" \
-    "mcp__claude_ai_Granola__get_meeting_transcript" 2>&1)
+    "mcp__claude_ai_Granola__search_meetings" "mcp__claude_ai_Granola__list_meetings" \
+    "mcp__claude_ai_Granola__get_meetings" "mcp__claude_ai_Granola__get_meeting_transcript" 2>&1)
   echo "$out" >> "$LOG"
   [[ "$out" == *GRANOLA_RETRY* ]] || exit 0
   [[ $attempt -lt 3 ]] && sleep 1800
